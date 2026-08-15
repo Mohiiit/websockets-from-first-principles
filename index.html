@@ -3,663 +3,506 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WebSockets from First Principles — an interactive tutorial</title>
-<meta name="description" content="Learn WebSockets from first principles with live, interactive demos: the handshake (computed live), frames, echo servers, broadcast & rooms, and scaling.">
+<title>WebSockets, explained simply</title>
+<meta name="description" content="A plain-English, first-principles guide to WebSockets: what they are, how they compare to a normal REST request, how a Socket.IO connection opens (with code), why they deliver updates better, and how they cost the server as connections grow.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=Outfit:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root{
-    --font: 'Sora', system-ui, sans-serif;
-    --mono: 'IBM Plex Mono', 'SF Mono', Consolas, monospace;
-    --bg:#0a0b12; --bg2:#0e1019;
-    --surface:#14161f; --surface2:#1b1e2a; --surface3:#232735;
-    --border:rgba(255,255,255,.09); --border2:rgba(255,255,255,.16);
-    --text:#eef1f7; --dim:#9aa3b5;
-    --cyan:#22d3ee; --cyan-d:rgba(34,211,238,.13);
-    --violet:#a78bfa; --violet-d:rgba(167,139,250,.14);
-    --magenta:#e879f9; --magenta-d:rgba(232,121,249,.14);
-    --lime:#a3e635; --lime-d:rgba(163,230,53,.14);
-    --amber:#fbbf24; --amber-d:rgba(251,191,36,.14);
-    --red:#fb7185; --red-d:rgba(251,113,133,.14);
-    --glow:0 0 0 1px var(--border), 0 10px 40px -12px rgba(0,0,0,.6);
+    --disp:'Bricolage Grotesque', system-ui, sans-serif;
+    --body:'Outfit', system-ui, sans-serif;
+    --mono:'JetBrains Mono','SF Mono',Consolas,monospace;
+
+    --bg:#f5f7fb; --bg2:#eef1f7;
+    --surface:#ffffff; --surface2:#f4f6fa;
+    --ink:#16203a; --dim:#5b6784; --faint:#8a94ab;
+    --line:rgba(20,30,60,.10); --line2:rgba(20,30,60,.16);
+
+    --rest:#ea6a26; --rest-s:#fff1e7;      /* a "letter" */
+    --ws:#2563eb;   --ws-s:#e8efff;         /* a "phone call" */
+    --good:#16a34a; --good-s:#e7f7ed;
+    --warn:#d97706; --warn-s:#fdf1de;
+    --bad:#dc2626;  --bad-s:#fdeaea;
+    --shadow:0 1px 2px rgba(20,30,60,.06), 0 12px 34px -14px rgba(20,30,60,.22);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0e1320; --bg2:#0b0f1a;
+      --surface:#151b2a; --surface2:#1b2333;
+      --ink:#e9edf6; --dim:#a3adc4; --faint:#7c88a3;
+      --line:rgba(255,255,255,.09); --line2:rgba(255,255,255,.16);
+      --rest:#f2894f; --rest-s:rgba(234,106,38,.14);
+      --ws:#5b8dff; --ws-s:rgba(91,141,255,.15);
+      --good:#3fce6f; --good-s:rgba(63,206,111,.14);
+      --warn:#f0a838; --warn-s:rgba(240,168,56,.14);
+      --bad:#f26d6d; --bad-s:rgba(242,109,109,.14);
+      --shadow:0 1px 2px rgba(0,0,0,.4), 0 16px 40px -16px rgba(0,0,0,.6);
+    }
   }
   *{margin:0;padding:0;box-sizing:border-box}
   html{scroll-behavior:smooth}
-  body{
-    background:
-      radial-gradient(1200px 600px at 80% -10%, rgba(167,139,250,.10), transparent 60%),
-      radial-gradient(900px 500px at 0% 10%, rgba(34,211,238,.08), transparent 55%),
-      var(--bg);
-    color:var(--text); font-family:var(--font); line-height:1.6; -webkit-font-smoothing:antialiased;
-  }
-  a{color:var(--cyan);text-decoration:none}
+  body{background:var(--bg);color:var(--ink);font-family:var(--body);line-height:1.65;-webkit-font-smoothing:antialiased}
   code,kbd{font-family:var(--mono)}
+  #bar{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--ws),var(--rest));z-index:100;transition:width .1s}
 
-  /* progress + nav */
-  #progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--cyan),var(--violet),var(--magenta));z-index:100;transition:width .1s}
-  nav.top{position:sticky;top:0;z-index:60;backdrop-filter:blur(12px);background:rgba(10,11,18,.72);border-bottom:1px solid var(--border)}
-  nav.top .inner{max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:12px 22px;overflow-x:auto}
-  nav.top .brand{font-weight:700;font-size:14px;white-space:nowrap;letter-spacing:-.02em}
-  nav.top .brand b{background:linear-gradient(90deg,var(--cyan),var(--magenta));-webkit-background-clip:text;background-clip:text;color:transparent}
-  nav.top a.link{color:var(--dim);font-size:12.5px;white-space:nowrap;font-family:var(--mono);transition:color .15s}
-  nav.top a.link:hover{color:var(--text)}
-  nav.top .gh{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
+  nav{position:sticky;top:0;z-index:50;background:color-mix(in srgb, var(--bg) 82%, transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  nav .in{max-width:940px;margin:0 auto;display:flex;gap:16px;align-items:center;padding:12px 22px;overflow-x:auto}
+  nav .b{font-family:var(--disp);font-weight:700;font-size:15px;white-space:nowrap}
+  nav a{color:var(--dim);font-size:13px;white-space:nowrap;font-weight:500}
+  nav a:hover{color:var(--ink)}
+  nav .sp{margin-left:auto}
 
-  .wrap{max-width:1080px;margin:0 auto;padding:0 22px}
-  section{padding:64px 0;border-bottom:1px solid var(--border)}
-  section:last-of-type{border-bottom:none}
+  .wrap{max-width:940px;margin:0 auto;padding:0 22px}
+  section{padding:60px 0;border-bottom:1px solid var(--line)}
+  a{color:var(--ws);text-decoration:none}
 
-  .kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--cyan);margin-bottom:14px}
-  h1{font-size:clamp(34px,6vw,60px);font-weight:800;letter-spacing:-.03em;line-height:1.03}
-  h1 .g{background:linear-gradient(90deg,var(--cyan),var(--violet) 55%,var(--magenta));-webkit-background-clip:text;background-clip:text;color:transparent}
-  h2{font-size:clamp(24px,3.4vw,34px);font-weight:700;letter-spacing:-.02em;margin-bottom:8px}
-  h3{font-size:16px;font-weight:600;margin-bottom:6px}
-  .lede{font-size:clamp(16px,2vw,19px);color:var(--dim);max-width:70ch;margin-top:16px}
-  p.body{color:var(--dim);max-width:72ch;margin:12px 0}
-  p.body b,li b{color:var(--text)}
-  .sec-num{font-family:var(--mono);font-size:12px;color:var(--violet);letter-spacing:2px}
+  .kick{font-family:var(--mono);font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--ws);font-weight:600}
+  h1{font-family:var(--disp);font-weight:800;font-size:clamp(36px,6.4vw,62px);line-height:1.02;letter-spacing:-.02em;margin:14px 0}
+  h2{font-family:var(--disp);font-weight:700;font-size:clamp(26px,4vw,38px);letter-spacing:-.02em;line-height:1.1}
+  h3{font-family:var(--disp);font-weight:600;font-size:18px}
+  .lede{font-size:clamp(17px,2.2vw,21px);color:var(--dim);max-width:64ch;margin-top:8px}
+  p.t{font-size:17px;color:var(--dim);max-width:66ch;margin:14px 0}
+  p.t b{color:var(--ink);font-weight:600}
+  .num{font-family:var(--mono);font-size:13px;color:var(--rest);font-weight:600;letter-spacing:1px}
+  .hero{padding:74px 0 56px}
 
-  .hero{padding:88px 0 64px}
-  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
-  .badge{font-family:var(--mono);font-size:11.5px;color:var(--dim);border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:6px 13px}
-  .badge b{color:var(--text)}
+  .analogy{display:inline-flex;align-items:center;gap:8px;font-weight:600;padding:5px 12px;border-radius:999px;font-size:14px}
+  .analogy.rest{background:var(--rest-s);color:var(--rest)}
+  .analogy.ws{background:var(--ws-s);color:var(--ws)}
 
-  /* generic panel */
-  .panel{background:linear-gradient(180deg,var(--surface),var(--bg2));border:1px solid var(--border);border-radius:18px;padding:22px;margin-top:22px;box-shadow:var(--glow)}
-  .panel .head{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
-  .tag{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:1px;padding:3px 8px;border-radius:6px;background:var(--violet-d);color:var(--violet)}
-  .tag.live{background:var(--lime-d);color:var(--lime)}
-  .hint{color:var(--dim);font-size:13px;margin-left:auto;font-family:var(--mono)}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:var(--shadow)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px}
+  @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+  .card .ch{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .card .cap{color:var(--dim);font-size:14.5px;margin-top:10px}
 
-  button.btn{font-family:var(--font);font-weight:600;font-size:13.5px;cursor:pointer;border:none;border-radius:10px;padding:9px 15px;color:#08111a;background:linear-gradient(90deg,var(--cyan),#67e8f9);transition:transform .12s,filter .15s}
-  button.btn:hover{filter:brightness(1.08)}
-  button.btn:active{transform:translateY(1px)}
-  button.btn.ghost{background:transparent;border:1px solid var(--border2);color:var(--text)}
-  button.btn.ghost:hover{background:var(--surface2)}
-  button.btn.mag{background:linear-gradient(90deg,var(--magenta),#f0abfc)}
-  button.btn:disabled{opacity:.45;cursor:not-allowed}
-  input[type=text],input[type=url]{font-family:var(--mono);font-size:13px;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:8px 11px;width:100%}
-  input[type=range]{accent-color:var(--cyan)}
-  label.lbl{font-size:12px;color:var(--dim);font-family:var(--mono)}
+  /* scene: you --- server with a travelling dot */
+  .scene{margin:16px 0 6px}
+  .endpts{display:flex;justify-content:space-between;font-size:13px;color:var(--dim);font-weight:600;margin-bottom:6px}
+  .endpts .who{display:flex;align-items:center;gap:6px}
+  .track{position:relative;height:44px;border-radius:12px;background:var(--surface2);border:1px dashed var(--line2);overflow:hidden;transition:.25s}
+  .track.open{border-style:solid;border-color:var(--ws);background:var(--ws-s)}
+  .track .lineon{position:absolute;top:50%;left:12px;right:12px;height:3px;transform:translateY(-50%);border-radius:3px;background:var(--ws);opacity:0;transition:.3s}
+  .track.open .lineon{opacity:.55}
+  .dot{position:absolute;top:50%;transform:translateY(-50%);height:16px;width:16px;border-radius:50%;left:12px;transition:left .5s ease}
+  .dot.small{height:12px;width:12px}
+  .dot .tip{position:absolute;top:-22px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:10px;white-space:nowrap;color:var(--dim)}
+  .closed{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:12px;color:var(--faint);opacity:0;transition:.2s}
+  .closed.show{opacity:1}
 
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-  @media(max-width:720px){.grid2{grid-template-columns:1fr}}
-
-  .stat{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
-  .stat .n{font-family:var(--mono);font-size:26px;font-weight:600;line-height:1}
-  .stat .k{font-size:11px;color:var(--dim);font-family:var(--mono);text-transform:uppercase;letter-spacing:.6px;margin-top:6px}
-  .stat.cyan .n{color:var(--cyan)} .stat.mag .n{color:var(--magenta)} .stat.amber .n{color:var(--amber)} .stat.lime .n{color:var(--lime)} .stat.red .n{color:var(--red)}
-  .stats-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
-
-  .wire{height:10px;border-radius:6px;background:var(--surface3);position:relative;overflow:hidden;margin:10px 0}
-  .blip{position:absolute;top:1px;height:8px;width:8px;border-radius:50%}
-  .blip.req{background:var(--amber)} .blip.hit{background:var(--lime)} .blip.push{background:var(--cyan)}
-
-  /* code + headers */
-  pre.code{font-family:var(--mono);font-size:12.5px;line-height:1.7;background:#0b0d15;border:1px solid var(--border);border-radius:12px;padding:16px;overflow-x:auto;color:#c9d3e6}
-  pre.code .c{color:var(--dim)}          /* comment */
-  pre.code .k{color:var(--violet)}       /* keyword */
-  pre.code .s{color:var(--lime)}         /* string */
-  pre.code .h{color:var(--cyan);font-weight:600} /* header name */
-  pre.code .v{color:var(--amber)}        /* value */
-  pre.code .hl{background:rgba(232,121,249,.14);border-radius:4px;padding:0 3px;color:#f5d0fe}
-  .mono-out{font-family:var(--mono);font-size:12.5px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 11px;word-break:break-all;color:var(--amber)}
-
-  /* steps */
-  .steps{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
-  .step{flex:1;min-width:130px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;opacity:.4;transition:.25s}
-  .step.on{opacity:1;border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan-d),0 0 24px -8px var(--cyan)}
-  .step .s-n{font-family:var(--mono);font-size:10px;color:var(--cyan)}
-  .step .s-t{font-size:13px;margin-top:2px}
-
-  /* lifecycle */
-  .lc{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 14px}
-  .lc .st{font-family:var(--mono);font-size:11.5px;padding:5px 10px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);color:var(--dim)}
-  .lc .st.on{color:var(--text);border-color:var(--lime);background:var(--lime-d)}
-  .lc .st.on.closed{border-color:var(--red);background:var(--red-d)}
-  .lc .arw{color:var(--dim)}
-
-  /* log */
-  .log{font-family:var(--mono);font-size:12px;height:190px;overflow-y:auto;background:#0b0d15;border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px}
-  .log .l{display:flex;gap:8px;align-items:baseline}
-  .log .t{color:var(--dim);font-size:10.5px;flex:none}
-  .log .up{color:var(--cyan)} .log .down{color:var(--magenta)} .log .sys{color:var(--dim)} .log .err{color:var(--red)}
-  .log::-webkit-scrollbar{width:6px}.log::-webkit-scrollbar-thumb{background:var(--surface3);border-radius:3px}
-
-  /* frame anatomy */
-  .frame{display:flex;flex-wrap:wrap;gap:4px;font-family:var(--mono);font-size:11px;margin-top:10px}
-  .frame .f{padding:6px 9px;border-radius:7px;text-align:center}
-  .frame .f .fk{font-size:9px;opacity:.7;display:block}
-  .frame .fin{background:var(--cyan-d);color:var(--cyan)}
-  .frame .op{background:var(--violet-d);color:var(--violet)}
-  .frame .mask{background:var(--amber-d);color:var(--amber)}
-  .frame .len{background:var(--lime-d);color:var(--lime)}
-  .frame .pl{background:var(--magenta-d);color:var(--magenta);flex:1;min-width:120px;text-align:left}
-
-  /* broadcast */
-  .bus{display:grid;grid-template-columns:1fr 120px 1fr;gap:14px;align-items:center;margin-top:8px}
-  @media(max-width:720px){.bus{grid-template-columns:1fr}}
-  .server-node{background:var(--surface2);border:1px solid var(--border2);border-radius:14px;padding:16px;text-align:center}
-  .server-node.pulse{animation:pulse .4s}
-  @keyframes pulse{0%{box-shadow:0 0 0 0 var(--cyan)}100%{box-shadow:0 0 0 16px transparent}}
-  .client{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px;transition:.2s}
-  .client.flash{border-color:var(--magenta);background:var(--magenta-d)}
-  .client .c-h{display:flex;align-items:center;gap:8px;justify-content:space-between}
-  .client .roomsel{font-family:var(--mono);font-size:11px;background:var(--surface3);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:2px 6px}
-  .msgpill{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:6px;min-height:16px}
+  .btn{font-family:var(--body);font-weight:600;font-size:14px;cursor:pointer;border:none;border-radius:11px;padding:10px 16px;color:#fff;background:var(--ws);transition:transform .1s,filter .15s;box-shadow:0 6px 16px -8px var(--ws)}
+  .btn:hover{filter:brightness(1.05)}
+  .btn:active{transform:translateY(1px)}
+  .btn.rest{background:var(--rest);box-shadow:0 6px 16px -8px var(--rest)}
+  .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line2);box-shadow:none}
+  .btn.ghost:hover{background:var(--surface2)}
+  .btn.sm{padding:7px 12px;font-size:13px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .counter{font-family:var(--mono);font-size:13px;color:var(--dim);margin-top:10px}
+  .counter b{color:var(--ink)}
 
   /* table */
-  .tablewrap{overflow-x:auto;margin-top:20px;border:1px solid var(--border);border-radius:14px}
-  table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:640px}
-  th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
-  th{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--dim);background:var(--surface2)}
-  td small{color:var(--dim)}
-  tr:last-child td{border-bottom:none}
-  .yes{color:var(--lime)} .no{color:var(--red)} .mid{color:var(--amber)}
-  .rowhl:hover td{background:var(--surface2)}
+  .tw{overflow-x:auto;border:1px solid var(--line);border-radius:16px;margin-top:24px;box-shadow:var(--shadow)}
+  table{width:100%;border-collapse:collapse;min-width:560px;background:var(--surface)}
+  th,td{padding:14px 16px;text-align:left;border-bottom:1px solid var(--line);font-size:15px}
+  thead th{font-family:var(--body);font-weight:600;font-size:14px}
+  thead th.rc{color:var(--rest)} thead th.wc{color:var(--ws)}
+  tbody th{font-weight:600;color:var(--dim);font-size:14px;width:34%}
+  tr:last-child td,tr:last-child th{border-bottom:none}
+  td .g{color:var(--good);font-weight:600} td .r{color:var(--rest);font-weight:600}
 
-  .callout{border:1px solid var(--border);border-left:3px solid var(--violet);background:var(--surface);border-radius:0 12px 12px 0;padding:16px 20px;margin-top:22px;color:var(--dim)}
-  .callout b{color:var(--text)}
-  .callout.next{border-left-color:var(--magenta)}
+  /* steps diagram */
+  .flow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:20px 0}
+  @media(max-width:760px){.flow{grid-template-columns:1fr}}
+  .fstep{background:var(--surface2);border:1px solid var(--line);border-radius:16px;padding:16px;position:relative;transition:.25s}
+  .fstep.on{border-color:var(--ws);background:var(--ws-s);box-shadow:0 0 0 3px var(--ws-s)}
+  .fstep .fn{font-family:var(--mono);font-size:11px;color:var(--ws);font-weight:600}
+  .fstep .ft{font-weight:600;margin-top:4px}
+  .fstep .fd{font-size:13.5px;color:var(--dim);margin-top:4px}
+  .fstep .em{font-size:22px}
 
-  ul.clean{list-style:none;margin:12px 0;display:grid;gap:8px}
-  ul.clean li{position:relative;padding-left:22px;color:var(--dim)}
-  ul.clean li::before{content:'▸';position:absolute;left:0;color:var(--cyan)}
+  pre.code{font-family:var(--mono);font-size:12.5px;line-height:1.75;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:16px;overflow-x:auto;color:var(--ink)}
+  pre.code .c{color:var(--faint)} pre.code .k{color:var(--ws);font-weight:600} pre.code .s{color:var(--good)} pre.code .f{color:var(--rest);font-weight:600}
+  .codetitle{font-family:var(--mono);font-size:12px;color:var(--dim);font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  pre.code .lit{display:block;border-radius:5px;margin:0 -6px;padding:0 6px;transition:background .25s}
+  pre.code .lit.hot{background:var(--ws-s)}
 
-  footer{padding:48px 22px;text-align:center;color:var(--dim);font-family:var(--mono);font-size:12px}
-  .kbd{font-family:var(--mono);font-size:11px;background:var(--surface3);border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--text)}
-  @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+  .minilog{font-family:var(--mono);font-size:12.5px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:14px;min-height:78px;display:flex;flex-direction:column;gap:4px}
+  .minilog .up{color:var(--ws)} .minilog .down{color:var(--rest)} .minilog .sys{color:var(--faint)}
+
+  /* delivery lanes */
+  .lane{display:grid;grid-template-columns:130px 1fr;gap:12px;align-items:center;padding:12px 0}
+  .lane + .lane{border-top:1px solid var(--line)}
+  .lane .who{font-weight:600;font-size:14px}
+  .lane .who small{display:block;color:var(--dim);font-weight:400;font-size:12.5px}
+  .track2{position:relative;height:34px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);overflow:hidden}
+  .pip{position:absolute;top:50%;transform:translate(-50%,-50%);height:10px;width:10px;border-radius:50%}
+  .flashmsg{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-family:var(--mono);font-size:11px;font-weight:600;opacity:0;transition:.2s}
+  .flashmsg.show{opacity:1}
+
+  /* load */
+  .dotgrid{display:grid;grid-template-columns:repeat(20,1fr);gap:5px;margin:16px 0}
+  .cell{aspect-ratio:1;border-radius:3px;background:var(--surface2);border:1px solid var(--line);transition:.15s}
+  .cell.flash{background:var(--ws);border-color:var(--ws)}
+  .meter{height:14px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);overflow:hidden;margin-top:6px}
+  .meter .fill{height:100%;width:2%;background:linear-gradient(90deg,var(--good),var(--warn) 55%,var(--bad));transition:width .3s}
+  .big{font-family:var(--disp);font-weight:800;font-size:30px;line-height:1}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:8px 0}
+  .kv .box{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .kv .box .k{font-size:12.5px;color:var(--dim);margin-top:4px}
+  .kv .box.ws .big{color:var(--ws)} .kv .box.bad .big{color:var(--bad)} .kv .box.rest .big{color:var(--rest)}
+
+  .note{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--ws);border-radius:0 14px 14px 0;padding:16px 20px;margin-top:22px;color:var(--dim);font-size:15.5px}
+  .note b{color:var(--ink)}
+  .note.rest{border-left-color:var(--rest)}
+  .note.next{border-left-color:var(--good)}
+
+  .recap{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:22px}
+  .recap .r{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--shadow)}
+  .recap .r .e{font-size:22px}
+  .recap .r p{font-size:14px;color:var(--dim);margin-top:4px}
+
+  footer{padding:44px 22px;text-align:center;color:var(--faint);font-size:13px}
+  @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<div id="progress"></div>
-
-<nav class="top">
-  <div class="inner">
-    <span class="brand"><b>◇ WebSockets</b> · from first principles</span>
-    <a class="link" href="#why">why</a>
-    <a class="link" href="#handshake">handshake</a>
-    <a class="link" href="#frames">frames</a>
-    <a class="link" href="#broadcast">broadcast</a>
-    <a class="link" href="#vs">vs</a>
-    <a class="link" href="#scale">scaling</a>
-    <span class="gh">interactive · runs in your browser</span>
+<div id="bar"></div>
+<nav>
+  <div class="in">
+    <span class="b">◗ WebSockets, simply</span>
+    <a href="#what">what it is</a>
+    <a href="#open">how it opens</a>
+    <a href="#why">why it’s better</a>
+    <a href="#cost">the cost</a>
+    <span class="sp"></span>
   </div>
 </nav>
 
 <div class="wrap">
 
-  <!-- ===================== HERO ===================== -->
+  <!-- HERO -->
   <section class="hero" id="top">
-    <div class="kicker">an interactive, build-your-intuition tutorial</div>
-    <h1>What actually happens when a server can<br><span class="g">push to your browser?</span></h1>
-    <p class="lede">HTTP was built to <em>ask and answer</em>. But chat, live dashboards, multiplayer, collaborative editing — they need the <b style="color:var(--text)">server to speak first</b>. WebSockets make that possible. Below, every idea has a live demo you can poke. Nothing here calls a backend unless you ask it to — the sockets, handshakes, and frames are simulated right in this page.</p>
-    <div class="badges">
-      <span class="badge">🔌 real <b>WebSocket</b> handshake, computed live</span>
-      <span class="badge">📡 polling vs push, side-by-side</span>
-      <span class="badge">🧩 frames · rooms · broadcast</span>
-      <span class="badge">📈 why it strains at scale</span>
-    </div>
-    <div class="callout" style="margin-top:30px">
-      <b>How to read this.</b> Scroll top-to-bottom. Each section builds on the last: the problem → the handshake → the data frames → many clients → the trade-offs → scaling. Press buttons. Drag sliders. Break things.
+    <div class="kick">a plain-english guide</div>
+    <h1>WebSockets,<br>explained simply.</h1>
+    <p class="lede">Normally your browser has to <b style="color:var(--ink)">ask</b> the server for everything, and the server can only <b style="color:var(--ink)">answer</b>. A WebSocket changes that: it opens one line that <b style="color:var(--ink)">stays open</b>, so the server can send you things the moment they happen. Let’s build that idea up, one step at a time — no jargon, just click around.</p>
+    <div style="margin-top:24px;display:flex;gap:10px;flex-wrap:wrap">
+      <span class="analogy rest">✉️ a normal request = a letter</span>
+      <span class="analogy ws">📞 a WebSocket = a phone call</span>
     </div>
   </section>
 
-  <!-- ===================== 1. WHY ===================== -->
-  <section id="why">
-    <div class="sec-num">01 / THE PROBLEM</div>
-    <h2>HTTP can’t tap you on the shoulder</h2>
-    <p class="body">A normal web request is one round trip: the browser <b>asks</b>, the server <b>answers</b>, the line closes. If new data appears on the server a second later, it has <b>no way to tell you</b> — you have to ask again. The naive fix is <b>polling</b>: ask every few seconds. Watch what that costs versus a single WebSocket that just… gets told.</p>
+  <!-- 1. WHAT -->
+  <section id="what">
+    <div class="num">STEP 1</div>
+    <h2>What is a WebSocket?</h2>
+    <p class="t">Think of a normal website request like sending a <b>letter</b>. You write to the server, it writes back <b>once</b>, and that’s the end of it. Want something new? You post another letter. This is how a <b>REST API</b> works — ask, get one answer, done.</p>
+    <p class="t">A WebSocket is more like a <b>phone call</b>. You dial once, the line <b>stays open</b>, and now <b>either</b> of you can talk whenever you like — without hanging up and calling again. Try both below.</p>
 
-    <div class="panel">
-      <div class="head">
-        <span class="tag live">live simulation</span>
-        <h3 style="margin:0">Polling vs WebSocket — same server, same messages</h3>
-        <span class="hint">click “publish” a few times</span>
-      </div>
-
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
-        <button class="btn mag" id="pub">📨 Server publishes a message</button>
-        <button class="btn ghost" id="autotog">▶ auto-traffic: off</button>
-        <span class="lbl">poll every <b id="pollval">2.0</b>s</span>
-        <input type="range" id="pollrange" min="500" max="5000" step="250" value="2000" style="width:150px">
-        <button class="btn ghost" id="resetpoll">reset</button>
-      </div>
-
-      <div class="grid2">
-        <div class="stat" style="grid-column:1/-1;background:transparent;border:none;padding:0">
-          <div class="grid2">
-            <div>
-              <div style="font-family:var(--mono);font-size:12px;color:var(--amber);margin-bottom:6px">◔ HTTP POLLING</div>
-              <div class="wire" id="wire-poll"></div>
-              <div class="stats-row">
-                <div class="stat amber"><div class="n" id="p-req">0</div><div class="k">requests</div></div>
-                <div class="stat red"><div class="n" id="p-waste">0</div><div class="k">empty (wasted)</div></div>
-                <div class="stat"><div class="n" id="p-lat">–</div><div class="k">ms to see msg</div></div>
-              </div>
-            </div>
-            <div>
-              <div style="font-family:var(--mono);font-size:12px;color:var(--cyan);margin-bottom:6px">⚡ WEBSOCKET</div>
-              <div class="wire" id="wire-ws"></div>
-              <div class="stats-row">
-                <div class="stat cyan"><div class="n" id="w-conn">1</div><div class="k">connection</div></div>
-                <div class="stat lime"><div class="n" id="w-msg">0</div><div class="k">pushed</div></div>
-                <div class="stat"><div class="n" id="w-lat">–</div><div class="k">ms to see msg</div></div>
-              </div>
-            </div>
+    <div class="grid2">
+      <!-- REST -->
+      <div class="card">
+        <div class="ch"><span class="analogy rest">✉️ REST — a letter</span></div>
+        <div class="scene">
+          <div class="endpts"><span class="who">🙂 You</span><span class="who">🖥️ Server</span></div>
+          <div class="track" id="rest-track">
+            <div class="closed" id="rest-closed">line closed — post another letter to ask again</div>
           </div>
         </div>
-      </div>
-      <p class="body" style="margin-bottom:0">Polling burns requests whether or not anything changed, and shows new data <b>late</b> (up to a full interval). The WebSocket keeps <b>one</b> connection open and the message arrives the instant it’s published. Tighten the poll interval to feel the trade-off: fresher data ⇒ far more wasted requests.</p>
-    </div>
-  </section>
-
-  <!-- ===================== 2. HANDSHAKE ===================== -->
-  <section id="handshake">
-    <div class="sec-num">02 / THE HANDSHAKE</div>
-    <h2>It starts as HTTP, then <span class="g">upgrades</span></h2>
-    <p class="body">A WebSocket doesn’t appear from nowhere — it begins as an ordinary HTTP <code>GET</code> carrying a special header: <code>Upgrade: websocket</code>. The client sends a random <code>Sec-WebSocket-Key</code>; the server proves it speaks the protocol by hashing that key with a fixed “magic” GUID and echoing back <code>Sec-WebSocket-Accept</code>. If the browser agrees, the same TCP connection stops being HTTP and becomes a raw two-way pipe.</p>
-
-    <div class="panel">
-      <div class="head">
-        <span class="tag live">real crypto</span>
-        <h3 style="margin:0">The upgrade, computed live in your browser</h3>
-        <button class="btn" id="gen" style="margin-left:auto">🎲 Generate a new key &amp; walk the handshake</button>
+        <div class="btnrow"><button class="btn rest" id="rest-send">Send a request</button></div>
+        <div class="counter">letters sent: <b id="rest-count">0</b></div>
+        <p class="cap">Each request opens, gets <b>one</b> reply, and closes. The server has <b>no way to reach you</b> on its own — if something new happens, you won’t know until you ask again.</p>
       </div>
 
-      <div class="steps" id="hs-steps">
-        <div class="step" data-s="0"><div class="s-n">STEP 1</div><div class="s-t">Client sends GET + Upgrade</div></div>
-        <div class="step" data-s="1"><div class="s-n">STEP 2</div><div class="s-t">Server hashes the key</div></div>
-        <div class="step" data-s="2"><div class="s-n">STEP 3</div><div class="s-t">Server replies 101</div></div>
-        <div class="step" data-s="3"><div class="s-n">STEP 4</div><div class="s-t">Pipe is open ⚡</div></div>
-      </div>
-
-      <div class="grid2">
-        <div>
-          <div class="label" style="font-family:var(--mono);font-size:11px;color:var(--dim);margin-bottom:6px">CLIENT → SERVER</div>
-<pre class="code" id="req-block"><span class="k">GET</span> /chat <span class="v">HTTP/1.1</span>
-<span class="h">Host</span>: example.com
-<span class="h">Upgrade</span>: <span class="v">websocket</span>
-<span class="h">Connection</span>: <span class="v">Upgrade</span>
-<span class="h">Sec-WebSocket-Key</span>: <span class="hl" id="req-key">dGhlIHNhbXBsZSBub25jZQ==</span>
-<span class="h">Sec-WebSocket-Version</span>: <span class="v">13</span></pre>
-        </div>
-        <div>
-          <div class="label" style="font-family:var(--mono);font-size:11px;color:var(--dim);margin-bottom:6px">SERVER → CLIENT</div>
-<pre class="code" id="res-block"><span class="k">HTTP/1.1</span> <span class="v">101</span> Switching Protocols
-<span class="h">Upgrade</span>: <span class="v">websocket</span>
-<span class="h">Connection</span>: <span class="v">Upgrade</span>
-<span class="h">Sec-WebSocket-Accept</span>: <span class="hl" id="res-accept">s3pPLMBiTxaQ9kYGzzhZRbK+xOo=</span></pre>
-        </div>
-      </div>
-
-      <div class="callout" style="margin-top:16px">
-        <b>The magic string is literally in the spec:</b> <code>258EAFA5-E914-47DA-95CA-C5AB0DC85B11</code>. The server computes
-        <code>Sec-WebSocket-Accept = base64( SHA-1( key + GUID ) )</code>. This isn’t security — it just proves both sides <em>intended</em> a WebSocket and no dumb proxy mangled it. Below is the same computation, run live:
-      </div>
-      <div style="margin-top:12px;display:grid;gap:8px">
-        <div><span class="label lbl">key</span> <div class="mono-out" id="live-key" style="color:var(--cyan)">—</div></div>
-        <div><span class="label lbl">+ GUID, then SHA-1, then base64 →</span> <div class="mono-out" id="live-accept">—</div></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ===================== 3. FRAMES + ECHO ===================== -->
-  <section id="frames">
-    <div class="sec-num">03 / FRAMES &amp; A LIVE SOCKET</div>
-    <h2>Once open, it’s just <span class="g">framed messages</span>, both ways</h2>
-    <p class="body">After the handshake there’s no more HTTP. Data travels in tiny <b>frames</b>: a few control bits (is this the final frame? what type — text, binary, ping, close?), a length, and — for messages the browser sends — a <b>mask</b>. Either side can send at any time. Try it: type below and watch the round trip. Start in <b>simulated</b> mode (works offline); flip to <b>live</b> to open a real socket to a public echo server.</p>
-
-    <div class="panel">
-      <div class="head">
-        <span class="tag" id="mode-tag">simulated</span>
-        <h3 style="margin:0">Open a socket · send a message · watch the frame</h3>
-        <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
-          <button class="btn ghost" id="modebtn">use a real server →</button>
-        </div>
-      </div>
-
-      <div id="urlrow" style="display:none;gap:8px;margin-bottom:12px">
-        <input type="url" id="wsurl" value="wss://echo.websocket.events" spellcheck="false">
-      </div>
-
-      <div class="lc" id="lifecycle">
-        <span class="st" data-st="CONNECTING">CONNECTING</span><span class="arw">→</span>
-        <span class="st" data-st="OPEN">OPEN</span><span class="arw">→</span>
-        <span class="st" data-st="CLOSING">CLOSING</span><span class="arw">→</span>
-        <span class="st closed" data-st="CLOSED">CLOSED</span>
-      </div>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-        <button class="btn" id="connect">connect</button>
-        <input type="text" id="sendmsg" value="hello, socket 👋" spellcheck="false" style="flex:1;min-width:180px">
-        <button class="btn mag" id="send" disabled>send ↑</button>
-        <button class="btn ghost" id="disconnect" disabled>close</button>
-      </div>
-
-      <div class="grid2">
-        <div class="log" id="wslog"></div>
-        <div>
-          <div class="label lbl" style="margin-bottom:6px">last outgoing frame (simplified)</div>
-          <div class="frame" id="frameview">
-            <div class="f fin"><span class="fk">FIN</span>1</div>
-            <div class="f op"><span class="fk">opcode</span>0x1 text</div>
-            <div class="f mask"><span class="fk">MASK</span>1</div>
-            <div class="f len"><span class="fk">len</span>0</div>
-            <div class="f pl"><span class="fk">payload</span><span id="frame-pl">—</span></div>
+      <!-- WS -->
+      <div class="card">
+        <div class="ch"><span class="analogy ws">📞 WebSocket — a phone call</span></div>
+        <div class="scene">
+          <div class="endpts"><span class="who">🙂 You</span><span class="who">🖥️ Server</span></div>
+          <div class="track" id="ws-track">
+            <div class="lineon"></div>
           </div>
-          <p class="body" style="font-size:13px;margin-top:12px">Browsers <b>always mask</b> the frames they send (that <code>MASK=1</code>) — a historical safety measure against confused proxies. Servers never mask. <code>opcode 0x1</code> is a text message; <code>0x8</code> is “close”, <code>0x9</code>/<code>0xA</code> are ping/pong heartbeats.</p>
         </div>
-      </div>
-      <pre class="code" style="margin-top:16px"><span class="c">// the entire browser client API — that's it</span>
-<span class="k">const</span> ws = <span class="k">new</span> <span class="h">WebSocket</span>(<span class="s">"wss://example.com/chat"</span>);
-ws.<span class="h">onopen</span>    = () => ws.<span class="h">send</span>(<span class="s">"hello"</span>);
-ws.<span class="h">onmessage</span> = (e) => console.<span class="h">log</span>(<span class="s">"got:"</span>, e.data);
-ws.<span class="h">onclose</span>   = () => console.<span class="h">log</span>(<span class="s">"gone"</span>);</pre>
-    </div>
-  </section>
-
-  <!-- ===================== 4. BROADCAST / ROOMS ===================== -->
-  <section id="broadcast">
-    <div class="sec-num">04 / MANY CLIENTS</div>
-    <h2>The real magic: <span class="g">one message, many screens</span></h2>
-    <p class="body">A single socket is neat. The point is <b>many</b> sockets at once. The server keeps every open connection and, when something happens, <b>fans it out</b>. Group connections into <b>rooms</b> and a message reaches only the relevant screens. This is the exact idea behind every chat, live cursor, and collaborative app. Send from one client and watch the others light up.</p>
-
-    <div class="panel">
-      <div class="head">
-        <span class="tag live">live simulation</span>
-        <h3 style="margin:0">Broadcast &amp; rooms</h3>
-        <label style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);cursor:pointer">
-          <input type="checkbox" id="roomstog" style="accent-color:var(--magenta)"> group into rooms
-        </label>
-      </div>
-
-      <div class="bus">
-        <div id="clientsL"></div>
-        <div class="server-node" id="servernode">
-          <div style="font-size:26px">🗄️</div>
-          <div style="font-family:var(--mono);font-size:12px;margin-top:6px">SERVER</div>
-          <div style="font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:8px" id="fanout">idle</div>
+        <div class="btnrow">
+          <button class="btn" id="ws-open">Open the line</button>
+          <button class="btn ghost sm" id="ws-youtalk" disabled>You send →</button>
+          <button class="btn ghost sm" id="ws-servertalk" disabled>← Server sends</button>
         </div>
-        <div id="clientsR"></div>
+        <div class="counter">line: <b id="ws-state">not open</b> · messages: <b id="ws-count">0</b></div>
+        <p class="cap">Open it <b>once</b> and it stays connected. Now <b>either side</b> can send a message the instant they have one — no re-dialling.</p>
       </div>
-
-      <div class="stats-row" style="margin-top:16px">
-        <div class="stat cyan"><div class="n" id="b-sends">0</div><div class="k">messages sent</div></div>
-        <div class="stat mag"><div class="n" id="b-deliv">0</div><div class="k">total deliveries</div></div>
-        <div class="stat amber"><div class="n" id="b-ratio">0</div><div class="k">avg fan-out</div></div>
-      </div>
-      <p class="body" style="margin-bottom:0">Notice the <b>fan-out</b>: one <code>send</code> becomes N deliveries. With everyone in one room, N = everyone. That’s the superpower — and, as you’ll see next, the thing you have to tame at scale.</p>
     </div>
-  </section>
 
-  <!-- ===================== 5. VS ===================== -->
-  <section id="vs">
-    <div class="sec-num">05 / THE ALTERNATIVES</div>
-    <h2>WebSockets aren’t the only way to push</h2>
-    <p class="body">Before reaching for a WebSocket, know the neighbours. Sometimes a simpler tool fits. Hover a row.</p>
-    <div class="tablewrap">
+    <div class="tw">
       <table>
-        <thead><tr><th>Technique</th><th>Direction</th><th>Connections</th><th>Latency</th><th>Best for</th></tr></thead>
+        <thead><tr><th></th><th class="rc">✉️ REST request (a letter)</th><th class="wc">📞 WebSocket (a phone call)</th></tr></thead>
         <tbody>
-          <tr class="rowhl"><td><b>Short polling</b><br><small>ask on a timer</small></td><td>client → server</td><td class="no">1 per check</td><td class="no">up to interval</td><td>trivial, low-freq status</td></tr>
-          <tr class="rowhl"><td><b>Long polling</b><br><small>hold the request open</small></td><td>client → server</td><td class="mid">1 per message</td><td class="mid">near-real-time</td><td>fallback when WS blocked</td></tr>
-          <tr class="rowhl"><td><b>SSE</b><br><small>EventSource</small></td><td class="mid">server → client only</td><td class="yes">1 (persistent)</td><td class="yes">real-time</td><td>one-way feeds, notifications</td></tr>
-          <tr class="rowhl"><td><b>WebSocket</b><br><small>full duplex</small></td><td class="yes">↔ both ways</td><td class="yes">1 (persistent)</td><td class="yes">real-time</td><td>chat, games, live collab</td></tr>
+          <tr><th>Who can start talking?</th><td>Only you (the browser)</td><td><span class="g">Either side, anytime</span></td></tr>
+          <tr><th>The connection</th><td>Opens, one reply, <span class="r">closes</span></td><td><span class="g">Opens once, stays open</span></td></tr>
+          <tr><th>How you get updates</th><td>You have to <span class="r">ask again</span></td><td><span class="g">The server just tells you</span></td></tr>
+          <tr><th>Good for</th><td>Loading a page, saving a form</td><td>Chat, live updates, playing together</td></tr>
         </tbody>
       </table>
     </div>
-    <ul class="clean">
-      <li>If data only flows <b>server → client</b> (a price ticker, a progress feed), <b>SSE</b> is simpler and rides plain HTTP.</li>
-      <li>If you need the client to talk back constantly (typing, cursors, moves), you want the <b>full-duplex</b> WebSocket.</li>
-      <li>Libraries like <b>Socket.IO</b> sit on top of WebSockets, adding rooms, auto-reconnect, and a long-polling fallback — you rarely hand-roll frames.</li>
-    </ul>
   </section>
 
-  <!-- ===================== 6. SCALING ===================== -->
-  <section id="scale">
-    <div class="sec-num">06 / SCALING REALITY</div>
-    <h2>Where the dream meets the load balancer</h2>
-    <p class="body">One process can hold tens of thousands of idle sockets — connections are cheap. What gets expensive is <b>fan-out</b> and <b>coordination</b>. Three things bite, in order:</p>
-    <div class="grid2">
-      <div class="panel" style="margin-top:8px">
-        <h3>① Fan-out cost</h3>
-        <p class="body" style="font-size:13.5px">One event → N deliveries. If each client <em>reacts</em> by fetching from your database, one write becomes <b>N queries</b>. The socket layer is fine; the database melts first. Fix: send the <b>data in the message</b> (deltas), not a “go refetch” ping.</p>
-      </div>
-      <div class="panel" style="margin-top:8px">
-        <h3>② More than one server</h3>
-        <p class="body" style="font-size:13.5px">Rooms live in <b>one process’s memory</b>. Add a second instance and a client on server A never hears an event emitted on B — unless you add a <b>pub/sub backplane</b> (e.g. a Redis adapter) so broadcasts cross instances. Load balancers also need sticky/websocket-aware routing.</p>
-      </div>
-      <div class="panel" style="margin-top:8px">
-        <h3>③ Connections drop</h3>
-        <p class="body" style="font-size:13.5px">Networks blink; deploys restart servers. Clients must <b>reconnect with backoff + jitter</b> (or a thousand reconnect at once — a second stampede), and <b>heartbeats</b> (ping/pong) detect dead links the TCP layer hasn’t noticed yet.</p>
-      </div>
-      <div class="panel" style="margin-top:8px">
-        <h3>④ One room ≠ forever</h3>
-        <p class="body" style="font-size:13.5px">A single global room means every write reaches everyone — maximum fan-out. Real apps <b>shard rooms</b> (per document / workspace / channel) so a message only touches the people actually looking at that thing.</p>
-      </div>
-    </div>
+  <!-- 2. HOW IT OPENS -->
+  <section id="open">
+    <div class="num">STEP 2</div>
+    <h2>How the line gets opened</h2>
+    <p class="t">Opening a WebSocket is quick. Your browser asks the server, <b>“can we keep a line open?”</b> The server says <b>yes</b>, and from then on the line stays connected — ready for either side to send. A popular tool called <b>Socket.IO</b> makes this just a few lines of code on each side. Press play to watch it happen.</p>
 
-    <div class="callout next">
-      <b>↳ Next up.</b> These four are not hypothetical — they’re exactly the trade-offs in a real app I built, <b>CSV Collab</b> (collaborative CSV upload + live conflict resolution). The follow-up to this tutorial wires each idea above to that concrete codebase: how it uses Socket.IO <b>rooms</b>, how <code>emitToRoom(...)</code> fans out, why its <em>broadcast → refetch</em> choice is the thing to fix first, and what the delta-broadcast upgrade looks like. <span style="color:var(--text)">Coming in step 2.</span>
+    <div class="flow" id="flow">
+      <div class="fstep" data-s="0"><div class="em">📞</div><div class="fn">STEP 1</div><div class="ft">Browser calls</div><div class="fd">“Can we keep a line open?”</div></div>
+      <div class="fstep" data-s="1"><div class="em">✅</div><div class="fn">STEP 2</div><div class="ft">Server answers</div><div class="fd">“Yes — you’re connected.”</div></div>
+      <div class="fstep" data-s="2"><div class="em">🔁</div><div class="fn">STEP 3</div><div class="ft">Line stays open</div><div class="fd">Both can send, anytime.</div></div>
     </div>
+    <div class="btnrow"><button class="btn" id="playflow">▶ Play the connection</button></div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="codetitle">🖥️ on the server &nbsp;<code>server.js</code></div>
+<pre class="code" id="servercode"><span class="lit" data-l="0"><span class="c">// start a Socket.IO server on port 3000</span></span>
+<span class="lit" data-l="0"><span class="k">const</span> io = <span class="f">require</span>(<span class="s">"socket.io"</span>)(<span class="s">3000</span>);</span>
+<span class="lit"> </span>
+<span class="lit" data-l="1"><span class="c">// runs every time a new browser connects</span></span>
+<span class="lit" data-l="1">io.<span class="f">on</span>(<span class="s">"connection"</span>, (socket) => {</span>
+<span class="lit" data-l="2">  <span class="c">// hear a message from this user…</span></span>
+<span class="lit" data-l="2">  socket.<span class="f">on</span>(<span class="s">"chat"</span>, (msg) => {</span>
+<span class="lit" data-l="2">    <span class="c">// …and send it to everyone</span></span>
+<span class="lit" data-l="2">    io.<span class="f">emit</span>(<span class="s">"chat"</span>, msg);</span>
+<span class="lit" data-l="2">  });</span>
+<span class="lit" data-l="1">});</span></pre>
+      </div>
+      <div class="card">
+        <div class="codetitle">🌐 in the browser &nbsp;<code>client</code></div>
+<pre class="code" id="clientcode"><span class="lit" data-l="0"><span class="c">// dial the server — opens the line</span></span>
+<span class="lit" data-l="0"><span class="k">const</span> socket = <span class="f">io</span>(<span class="s">"http://localhost:3000"</span>);</span>
+<span class="lit"> </span>
+<span class="lit" data-l="1"><span class="c">// runs the moment the line is open</span></span>
+<span class="lit" data-l="1">socket.<span class="f">on</span>(<span class="s">"connect"</span>, () => {</span>
+<span class="lit" data-l="2">  socket.<span class="f">emit</span>(<span class="s">"chat"</span>, <span class="s">"hi!"</span>);</span>
+<span class="lit" data-l="1">});</span>
+<span class="lit"> </span>
+<span class="lit" data-l="2"><span class="c">// runs whenever the server sends a "chat"</span></span>
+<span class="lit" data-l="2">socket.<span class="f">on</span>(<span class="s">"chat"</span>, (msg) => show(msg));</span></pre>
+      </div>
+    </div>
+    <div class="minilog" id="flowlog"><span class="sys">press “Play the connection” to watch a message go both ways…</span></div>
+    <div class="note"><b>The whole idea in two words:</b> <code>emit</code> (send a message) and <code>on</code> (react to one). You give messages a name — here <code>"chat"</code> — so both sides know what they’re about. That’s really all Socket.IO is.</div>
+  </section>
+
+  <!-- 3. WHY BETTER -->
+  <section id="why">
+    <div class="num">STEP 3</div>
+    <h2>Why it’s better: you get <em>told</em>, instead of asking</h2>
+    <p class="t">Without a WebSocket, the only way to notice something new is to <b>keep asking</b>: “anything new? … anything new?” Most of the time the answer is “no,” so you waste a lot of trips — and you still find out <b>late</b>, because you only learn on your next check. With a WebSocket, the server simply <b>tells you the instant it happens</b>. Press the button and watch both sides react.</p>
+
+    <div class="card">
+      <div class="btnrow" style="margin-top:0;margin-bottom:6px">
+        <button class="btn" id="deliver">📨 A new message appears on the server</button>
+        <span class="counter" style="margin-top:8px">the “asking” side checks every 3 seconds</span>
+      </div>
+
+      <div class="lane">
+        <div class="who">✉️ Asking<small>REST / polling</small></div>
+        <div class="track2" id="ask-track"><span class="flashmsg" id="ask-flash">got it — but late ⏳</span></div>
+      </div>
+      <div class="lane">
+        <div class="who">📞 Being told<small>WebSocket</small></div>
+        <div class="track2" id="tell-track"><span class="flashmsg" id="tell-flash" style="color:var(--good)">arrived instantly ⚡</span></div>
+      </div>
+
+      <div class="kv" style="margin-top:16px">
+        <div class="box rest"><div class="big" id="wasted">0</div><div class="k">wasted “anything new?” checks</div></div>
+        <div class="box rest"><div class="big" id="asklate">–</div><div class="k">how late the asking side saw it</div></div>
+        <div class="box ws"><div class="big" id="telllate">–</div><div class="k">how late the WebSocket saw it</div></div>
+      </div>
+    </div>
+    <div class="note rest">The “asking” side keeps knocking on the door even when nobody’s there — that’s wasted work and battery — and it still learns the news up to <b>a full interval late</b>. The WebSocket door is already open, so the news walks straight in.</div>
+  </section>
+
+  <!-- 4. COST -->
+  <section id="cost">
+    <div class="num">STEP 4</div>
+    <h2>The catch: open lines cost the server</h2>
+    <p class="t">There’s a trade-off. A normal request is quick — the server answers and <b>hangs up</b>, so it’s free again straight away. A WebSocket line <b>stays open</b>, so the server has to <b>hold every single one</b>. And when one thing happens that everyone cares about, it must send that update to <b>everyone at once</b>. Ten people is nothing. A hundred thousand open lines, all wanting the same update at the same moment, is real work. Slide to add people, then send an update.</p>
+
+    <div class="card">
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+        <label class="counter" style="margin:0">people connected: <b id="peoplelbl">200</b></label>
+        <input type="range" id="people" min="1" max="100000" value="200" step="1" style="flex:1;min-width:200px;accent-color:var(--ws)">
+        <button class="btn" id="sendupdate">📢 Send one update to everyone</button>
+      </div>
+
+      <div class="dotgrid" id="dotgrid"></div>
+      <div class="counter" id="dotnote">each square is a connection the server is holding open (showing up to 200)</div>
+
+      <div class="kv" style="margin-top:14px">
+        <div class="box ws"><div class="big" id="openlines">200</div><div class="k">open lines held right now</div></div>
+        <div class="box bad"><div class="big" id="fanmsgs">0</div><div class="k">messages sent for the last update</div></div>
+      </div>
+      <div class="counter" style="margin-top:6px">server effort for one update</div>
+      <div class="meter"><div class="fill" id="effort"></div></div>
+    </div>
+    <div class="note"><b>The key sentence:</b> one update × <b id="restate">200</b> people = <b id="restate2">200</b> messages the server must send, all at once. Double the people and you double the work — for <em>every</em> update. That’s why big real-time apps work hard to send only to the people who need it (grouping connections into “rooms”), to spread the load across many servers, and to put the actual data <em>inside</em> the message so nobody has to turn around and ask again.</div>
+  </section>
+
+  <!-- RECAP -->
+  <section id="recap" style="border-bottom:none">
+    <div class="num">IN A NUTSHELL</div>
+    <h2>The whole thing, in four lines</h2>
+    <div class="recap">
+      <div class="r"><div class="e">✉️→📞</div><h3>What</h3><p>REST is a letter (ask, one reply, done). A WebSocket is a phone call — one open line, either side can talk.</p></div>
+      <div class="r"><div class="e">🤝</div><h3>How</h3><p>The browser opens the line once; with Socket.IO it’s just <code>emit</code> to send and <code>on</code> to react.</p></div>
+      <div class="r"><div class="e">⚡</div><h3>Why</h3><p>No more “anything new?”. The server tells you the moment something happens — instantly, no waste.</p></div>
+      <div class="r"><div class="e">📈</div><h3>Cost</h3><p>Open lines must be held, and one update becomes one message per person — so scale takes care.</p></div>
+    </div>
+    <div class="note next"><b>Next up.</b> These exact ideas power a real app I built — <b>CSV Collab</b>, where two people upload the same spreadsheet and see each other’s changes live. A follow-up will show, in that real code, how it opens rooms, how one edit reaches every open tab, and how it keeps that “one update × many people” cost under control.</div>
   </section>
 
 </div>
 
-<footer>
-  built as a first-principles explainer · everything above runs client-side · <span class="kbd">view source</span> to see how the sims work<br>
-  <span style="opacity:.7">© <span id="yr"></span> · made with curiosity by Mohiiit</span>
-</footer>
+<footer>a plain-English, first-principles guide · everything here runs in your browser · made by Mohiiit</footer>
 
 <script>
-/* ---------- reading progress ---------- */
+/* progress bar */
+(function(){const b=document.getElementById('bar');const f=()=>{const h=document.documentElement;b.style.width=(h.scrollTop/(h.scrollHeight-h.clientHeight)*100)+'%';};addEventListener('scroll',f,{passive:true});f();})();
+
+/* helper: send a travelling dot across a track */
+function travel(track, dir, color, tip, small){
+  const dot=document.createElement('div');
+  dot.className='dot'+(small?' small':'');
+  dot.style.background=color;
+  if(tip){const t=document.createElement('span');t.className='tip';t.textContent=tip;dot.appendChild(t);}
+  const w=track.clientWidth;
+  const start = dir==='rtl' ? (w-28) : 12;
+  const end   = dir==='rtl' ? 12 : (w-28);
+  dot.style.left=start+'px';
+  track.appendChild(dot);
+  requestAnimationFrame(()=>{ dot.style.left=end+'px'; });
+  setTimeout(()=>dot.remove(),620);
+}
+
+/* ---------- STEP 1a: REST letter ---------- */
 (function(){
-  const bar=document.getElementById('progress');
-  const onScroll=()=>{const h=document.documentElement;const p=h.scrollTop/(h.scrollHeight-h.clientHeight);bar.style.width=(p*100)+'%';};
-  document.addEventListener('scroll',onScroll,{passive:true});onScroll();
-  document.getElementById('yr').textContent=new Date().getFullYear();
-})();
-
-/* ================= WIDGET 1: polling vs websocket ================= */
-(function(){
-  let serverVer=0, serverTime=0;
-  let pReq=0,pWaste=0,pLastSeen=0,pLat=null;
-  let wMsg=0,wLat=null;
-  let pollMs=2000, pollTimer=null, autoTimer=null, auto=false;
-
-  const $=id=>document.getElementById(id);
-  const set=(id,v)=>{const e=$(id);if(e)e.textContent=v;};
-  const wirePoll=$('wire-poll'), wireWs=$('wire-ws');
-
-  function blip(wire,cls){
-    if(!wire)return;
-    const b=document.createElement('div');b.className='blip '+cls;
-    b.style.left='0px';wire.appendChild(b);
-    let x=0;const w=wire.clientWidth-8;
-    const id=setInterval(()=>{x+=w/12;b.style.left=x+'px';if(x>=w){clearInterval(id);b.remove();}},22);
-  }
-  function render(){
-    set('p-req',pReq);set('p-waste',pWaste);set('p-lat',pLat==null?'–':pLat);
-    set('w-msg',wMsg);set('w-lat',wLat==null?'–':wLat);
-  }
-  function poll(){
-    pReq++; blip(wirePoll,'req');
-    if(pLastSeen<serverVer){pLastSeen=serverVer;pLat=Math.round(performance.now()-serverTime);blip(wirePoll,'hit');}
-    else{pWaste++;}
-    render();
-  }
-  function startPoll(){if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(poll,pollMs);}
-  function publish(){
-    serverVer++;serverTime=performance.now();
-    // websocket: instant push
-    setTimeout(()=>{wMsg++;wLat=Math.round(performance.now()-serverTime);blip(wireWs,'push');render();},Math.random()*8+2);
-  }
-
-  $('pub').onclick=publish;
-  $('pollrange').oninput=e=>{pollMs=+e.target.value;set('pollval',(pollMs/1000).toFixed(1));startPoll();};
-  $('resetpoll').onclick=()=>{pReq=pWaste=pLastSeen=wMsg=0;pLat=wLat=null;serverVer=0;render();};
-  $('autotog').onclick=e=>{
-    auto=!auto;e.target.textContent=auto?'⏸ auto-traffic: on':'▶ auto-traffic: off';
-    if(auto){autoTimer=setInterval(publish,1600+Math.random()*1400);}else{clearInterval(autoTimer);}
+  const track=document.getElementById('rest-track');
+  const closed=document.getElementById('rest-closed');
+  const btn=document.getElementById('rest-send');
+  let n=0, busy=false;
+  btn.onclick=()=>{
+    if(busy)return; busy=true; closed.classList.remove('show');
+    travel(track,'ltr','var(--rest)','request');
+    setTimeout(()=>travel(track,'rtl','var(--good)','reply'),560);
+    setTimeout(()=>{closed.classList.add('show');n++;document.getElementById('rest-count').textContent=n;busy=false;},1180);
   };
-  startPoll();render();
 })();
 
-/* ================= WIDGET 2: handshake + live SHA-1 ================= */
+/* ---------- STEP 1b: WebSocket phone ---------- */
 (function(){
-  const GUID='258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-  const $=id=>document.getElementById(id);
-  function randKey(){const b=new Uint8Array(16);crypto.getRandomValues(b);return btoa(String.fromCharCode.apply(null,b));}
-  async function accept(key){
-    try{
-      const data=new TextEncoder().encode(key+GUID);
-      const d=await crypto.subtle.digest('SHA-1',data);
-      return btoa(String.fromCharCode.apply(null,new Uint8Array(d)));
-    }catch(e){return '(needs https — secure context)';}
-  }
-  const steps=[...document.querySelectorAll('#hs-steps .step')];
-  function lightUp(n){steps.forEach((s,i)=>s.classList.toggle('on',i<=n));}
-
-  async function run(){
-    const key=randKey();
-    $('req-key').textContent=key;
-    $('live-key').textContent=key;
-    $('res-accept').textContent='…';
-    $('live-accept').textContent='computing SHA-1…';
-    steps.forEach(s=>s.classList.remove('on'));
-    lightUp(0);
-    await wait(420); lightUp(1);
-    const acc=await accept(key);
-    await wait(420);
-    $('res-accept').textContent=acc;$('live-accept').textContent=acc;
-    lightUp(2);
-    await wait(420); lightUp(3);
-  }
-  function wait(ms){return new Promise(r=>setTimeout(r,ms));}
-  $('gen').onclick=run;
+  const track=document.getElementById('ws-track');
+  let open=false,n=0;
+  const you=document.getElementById('ws-youtalk'), srv=document.getElementById('ws-servertalk');
+  document.getElementById('ws-open').onclick=(e)=>{
+    open=true; track.classList.add('open');
+    document.getElementById('ws-state').textContent='open ✓';
+    you.disabled=false; srv.disabled=false; e.target.disabled=true; e.target.textContent='line is open';
+  };
+  function msg(dir,color,tip){ if(!open)return; travel(track,dir,color,tip,true); n++; document.getElementById('ws-count').textContent=n; }
+  you.onclick=()=>msg('ltr','var(--ws)','you');
+  srv.onclick=()=>msg('rtl','var(--rest)','server');
 })();
 
-/* ================= WIDGET 3: echo (sim + live) + frames + lifecycle ================= */
+/* ---------- STEP 2: connection flow + code highlight ---------- */
 (function(){
-  const $=id=>document.getElementById(id);
-  const log=$('wslog'), lifecycle=$('lifecycle');
-  let live=false, sock=null, simState='CLOSED';
-
-  function setState(st){
-    lifecycle.querySelectorAll('.st').forEach(e=>e.classList.toggle('on',e.dataset.st===st));
+  const steps=[...document.querySelectorAll('#flow .fstep')];
+  const log=document.getElementById('flowlog');
+  const sc=document.getElementById('servercode'), cc=document.getElementById('clientcode');
+  const btn=document.getElementById('playflow');
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  function hot(which,l){
+    [sc,cc].forEach(p=>p.querySelectorAll('.lit').forEach(x=>x.classList.remove('hot')));
+    const box = which==='s'?sc:(which==='c'?cc:null);
+    if(box) box.querySelectorAll('.lit[data-l="'+l+'"]').forEach(x=>x.classList.add('hot'));
+    if(which==='both'){sc.querySelectorAll('.lit[data-l="'+l+'"]').forEach(x=>x.classList.add('hot'));cc.querySelectorAll('.lit[data-l="'+l+'"]').forEach(x=>x.classList.add('hot'));}
   }
-  function line(cls,arrow,text){
-    const l=document.createElement('div');l.className='l';
-    const t=new Date().toLocaleTimeString([], {hour12:false});
-    l.innerHTML='<span class="t">'+t+'</span><span class="'+cls+'">'+arrow+' '+escapeHtml(text)+'</span>';
-    log.appendChild(l);log.scrollTop=log.scrollHeight;
+  function line(cls,txt){const d=document.createElement('div');d.className=cls;d.textContent=txt;log.appendChild(d);log.scrollTop=log.scrollHeight;}
+  async function play(){
+    btn.disabled=true; log.innerHTML=''; steps.forEach(s=>s.classList.remove('on'));
+    steps[0].classList.add('on'); hot('c',0); line('sys','browser: dialling the server…'); await wait(850);
+    steps[1].classList.add('on'); hot('s',1); line('sys','server: new connection — line is open ✓'); await wait(850);
+    steps[2].classList.add('on'); hot('c',2); line('up','client → emit "chat": "hi!"'); await wait(750);
+    hot('s',2); line('down','server → emit "chat" to everyone'); await wait(400);
+    line('sys','every open browser now shows: "hi!"');
+    [sc,cc].forEach(p=>p.querySelectorAll('.lit').forEach(x=>x.classList.remove('hot')));
+    btn.disabled=false;
   }
-  function escapeHtml(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+  btn.onclick=play;
+})();
 
-  function showFrame(text){
-    const bytes=new TextEncoder().encode(text).length;
-    $('frame-pl').textContent=JSON.stringify(text);
-    const len=document.querySelector('#frameview .len');
-    len.innerHTML='<span class="fk">len</span>'+bytes;
-  }
+/* ---------- STEP 3: asking vs being told ---------- */
+(function(){
+  const askTrack=document.getElementById('ask-track'), tellTrack=document.getElementById('tell-track');
+  const askFlash=document.getElementById('ask-flash'), tellFlash=document.getElementById('tell-flash');
+  const INTERVAL=3000;
+  let wasted=0, pendingSince=null;
 
-  /* ----- simulated socket ----- */
-  const sim={
-    open(){
-      setState('CONNECTING');line('sys','⋯','opening simulated socket…');
-      setTimeout(()=>{simState='OPEN';setState('OPEN');line('sys','✓','101 Switching Protocols — pipe open');enableSend(true);},500);
-    },
-    send(msg){
-      line('up','↑',msg);showFrame(msg);
-      setTimeout(()=>{if(simState==='OPEN')line('down','↓',msg+'   (echoed)');},120);
-    },
-    close(){
-      setState('CLOSING');simState='CLOSING';
-      setTimeout(()=>{simState='CLOSED';setState('CLOSED');line('sys','✕','connection closed (opcode 0x8)');enableSend(false);},260);
+  // the "asking" side knocks every 3s
+  setInterval(()=>{
+    travel(askTrack,'ltr','var(--rest)',null,true);
+    if(pendingSince!=null){
+      const late=((performance.now()-pendingSince)/1000).toFixed(1);
+      document.getElementById('asklate').textContent=late+'s';
+      askFlash.classList.add('show'); setTimeout(()=>askFlash.classList.remove('show'),1200);
+      pendingSince=null;
+    }else{
+      wasted++; document.getElementById('wasted').textContent=wasted;
     }
-  };
+  },INTERVAL);
 
-  /* ----- real socket ----- */
-  const real={
-    open(){
-      const url=$('wsurl').value.trim();
-      setState('CONNECTING');line('sys','⋯','connecting to '+url);
-      try{ sock=new WebSocket(url); }catch(e){ line('err','✕','bad URL: '+e.message); setState('CLOSED'); return; }
-      sock.onopen=()=>{setState('OPEN');line('sys','✓','OPEN');enableSend(true);};
-      sock.onmessage=e=>line('down','↓',typeof e.data==='string'?e.data:'[binary '+(e.data.size||'')+'b]');
-      sock.onerror=()=>line('err','✕','error (blocked, offline, or bad URL?)');
-      sock.onclose=e=>{setState('CLOSED');line('sys','✕','CLOSED (code '+e.code+')');enableSend(false);};
-    },
-    send(msg){ if(sock&&sock.readyState===1){sock.send(msg);line('up','↑',msg);showFrame(msg);} },
-    close(){ if(sock){setState('CLOSING');sock.close();} }
+  document.getElementById('deliver').onclick=()=>{
+    // websocket: instant
+    travel(tellTrack,'rtl','var(--good)',null,true);
+    document.getElementById('telllate').textContent='0.0s';
+    tellFlash.classList.add('show'); setTimeout(()=>tellFlash.classList.remove('show'),1200);
+    // asking side: has to wait for its next check
+    pendingSince=performance.now();
   };
-
-  function driver(){return live?real:sim;}
-  function enableSend(on){$('send').disabled=!on;$('disconnect').disabled=!on;$('connect').disabled=on;}
-
-  $('modebtn').onclick=()=>{
-    live=!live;
-    $('mode-tag').textContent=live?'live':'simulated';
-    $('mode-tag').classList.toggle('live',live);
-    $('urlrow').style.display=live?'flex':'none';
-    $('modebtn').textContent=live?'← back to simulation':'use a real server →';
-    line('sys','⚙',live?'switched to LIVE mode — connect to open a real socket':'switched to SIMULATED mode');
-  };
-  $('connect').onclick=()=>driver().open();
-  $('disconnect').onclick=()=>driver().close();
-  $('send').onclick=()=>{const v=$('sendmsg').value;if(v)driver().send(v);};
-  $('sendmsg').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('send').disabled){const v=$('sendmsg').value;if(v)driver().send(v);}});
-  setState('CLOSED');
 })();
 
-/* ================= WIDGET 4: broadcast + rooms ================= */
+/* ---------- STEP 4: load grows with connections ---------- */
 (function(){
-  const $=id=>document.getElementById(id);
-  const names=['Alice','Bao','Chen','Dev'];
-  const rooms=['A','B'];
-  let clients=names.map((n,i)=>({id:i,name:n,room:rooms[i%2]}));
-  let sends=0,deliveries=0,useRooms=false;
+  const grid=document.getElementById('dotgrid');
+  const MAXDOTS=200;
+  for(let i=0;i<MAXDOTS;i++){const c=document.createElement('div');c.className='cell';grid.appendChild(c);}
+  const cells=[...grid.children];
+  const slider=document.getElementById('people');
+  const fmt=n=>n.toLocaleString();
 
+  function shown(){return Math.min(+slider.value,MAXDOTS);}
   function render(){
-    const L=$('clientsL'),R=$('clientsR');L.innerHTML='';R.innerHTML='';
-    clients.forEach((c,i)=>{
-      const el=document.createElement('div');
-      el.className='client';el.id='client-'+c.id;
-      el.innerHTML=
-        '<div class="c-h"><span>👤 <b>'+c.name+'</b></span>'+
-        (useRooms?'<select class="roomsel" data-id="'+c.id+'"><option '+(c.room==='A'?'selected':'')+'>A</option><option '+(c.room==='B'?'selected':'')+'>B</option></select>':'')+
-        '<button class="btn" data-send="'+c.id+'" style="padding:4px 10px;font-size:12px">send</button></div>'+
-        '<div class="msgpill" id="pill-'+c.id+'">'+(useRooms?'room '+c.room:'&nbsp;')+'</div>';
-      (i%2?R:L).appendChild(el);
-    });
-    L.querySelectorAll('[data-send]').forEach(b=>b.onclick=()=>send(+b.dataset.send));
-    R.querySelectorAll('[data-send]').forEach(b=>b.onclick=()=>send(+b.dataset.send));
-    document.querySelectorAll('.roomsel').forEach(s=>s.onchange=e=>{clients[+e.target.dataset.id].room=e.target.value;render();});
+    const n=+slider.value;
+    document.getElementById('peoplelbl').textContent=fmt(n);
+    document.getElementById('openlines').textContent=fmt(n);
+    document.getElementById('restate').textContent=fmt(n);
+    document.getElementById('restate2').textContent=fmt(n);
+    const s=shown();
+    cells.forEach((c,i)=>c.style.visibility=i<s?'visible':'hidden');
+    document.getElementById('dotnote').textContent = n>MAXDOTS
+      ? 'each square is a connection — showing '+MAXDOTS+' of '+fmt(n)+' the server is holding open'
+      : 'each square is a connection the server is holding open';
   }
-  function send(fromId){
-    const from=clients[fromId];
-    sends++;
-    const targets=clients.filter(c=>!useRooms||c.room===from.room);
-    $('servernode').classList.add('pulse');
-    setTimeout(()=>$('servernode').classList.remove('pulse'),400);
-    $('fanout').textContent='1 → '+targets.length+' deliveries';
-    let delivered=0;
-    targets.forEach((c,k)=>{
-      setTimeout(()=>{
-        const el=$('client-'+c.id), pill=$('pill-'+c.id);
-        if(el){el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),450);}
-        if(pill)pill.innerHTML='📨 from <b>'+from.name+'</b>'+(useRooms?' · room '+c.room:'');
-        deliveries++;delivered++;
-        $('b-deliv').textContent=deliveries;
-        $('b-ratio').textContent=(deliveries/sends).toFixed(1);
-      },160+k*70);
-    });
-    $('b-sends').textContent=sends;
-  }
-  $('roomstog').onchange=e=>{useRooms=e.target.checked;$('fanout').textContent='idle';render();};
-  render();
+  slider.oninput=render; render();
+
+  document.getElementById('sendupdate').onclick=()=>{
+    const n=+slider.value, s=shown();
+    for(let i=0;i<s;i++){setTimeout(()=>{cells[i].classList.add('flash');setTimeout(()=>cells[i].classList.remove('flash'),260);},i*4);}
+    document.getElementById('fanmsgs').textContent=fmt(n);
+    const pct=Math.max(2,Math.min(100,(Math.log10(n)/Math.log10(100000))*100));
+    document.getElementById('effort').style.width=pct+'%';
+  };
 })();
 </script>
 </body>

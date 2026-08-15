@@ -13,14 +13,16 @@ WebSocket to a public echo server.
 
 ## What's inside
 
-| Section | Interactive demo |
-|---|---|
-| The problem | Polling vs WebSocket, side-by-side, with wasted-request + latency counters |
-| The handshake | Generates a random `Sec-WebSocket-Key` and computes `Sec-WebSocket-Accept` live (SHA-1 + base64) — matches the RFC 6455 reference value |
-| Frames & a live socket | Connect (simulated or real), send messages, inspect the frame anatomy, watch the connection lifecycle |
-| Many clients | Broadcast & rooms — one message, N deliveries; toggle rooms to scope fan-out |
-| The alternatives | Short/long polling · SSE · WebSocket comparison |
-| Scaling reality | Fan-out cost, multi-instance pub/sub, reconnection storms, room sharding |
+Plain-English, first-principles framing in four steps:
+
+| Step | Idea | Interactive demo |
+|---|---|---|
+| 1 | **What is a WebSocket?** | REST = a letter (ask, one reply, closed) vs WebSocket = a phone call (one open line, either side talks). Try both, plus a side-by-side comparison table |
+| 2 | **How the line gets opened** | A 3-step "play the connection" animation with **Socket.IO** server + client code side-by-side, highlighting each line as it runs |
+| 3 | **Why it's better** | "Asking" (keep checking, find out late) vs "being told" (arrives instantly) — with wasted-check and lateness counters |
+| 4 | **The cost** | A slider from 1 → 100,000 connections showing open lines held and how one update fans out to *one message per person* |
+
+Language is deliberately jargon-light — analogies (letters, phone calls) over protocol terms.
 
 ## Run locally
 
